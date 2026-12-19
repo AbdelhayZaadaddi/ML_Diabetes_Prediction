@@ -29,12 +29,37 @@ button{width:100%;height:48px;border:0;border-radius:12px;background:var(--accen
 .bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin:8px 0 12px}
 .bar div{height:100%}
 .note{font-size:13px;color:var(--muted)}
+a{color:var(--accent)}
+.row{display:flex;gap:12px;flex-wrap:wrap;align-items:center}
+.row input{flex:1;min-width:220px}
+.row button{width:auto;height:40px;padding:0 20px;font-size:14px}
+table{width:100%;border-collapse:collapse;font-size:14px;margin:8px 0}
+th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+th{position:sticky;top:0;background:var(--card)}
+.scroll{max-height:420px;overflow:auto}
+button:disabled{opacity:.7;cursor:wait}
+button.loading::before{content:"";display:inline-block;width:14px;height:14px;margin-right:8px;vertical-align:-2px;border:2px solid #fff;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
 </style>
 </head>
 <body>
 <main>
 <h1>Diabetes Risk Check</h1>
 <p class="sub">Answer the questions to get a screening score. Please check every answer: the Yes/No questions are pre-filled.</p>
+<section class="card">
+  <h2>Score a CSV file</h2>
+  <p class="note">One person per row, with the same column names as the training data. Empty cells mean "don't know". <a href="template.csv">Download the template</a></p>
+  <form id="csvForm" class="row">
+    <input type="file" id="file" accept=".csv,text/csv" required aria-label="CSV file">
+    <button type="submit">Score file</button>
+  </form>
+  <div id="csvResult" hidden aria-live="polite">
+    <p id="summary"></p>
+    <div class="scroll"><table id="preview"></table></div>
+    <a id="download" download="predictions.csv">Download all results</a>
+  </div>
+</section>
+<h2>Or check one person</h2>
 <form id="form"><section class="card"><h2>About you</h2><div class="grid"><label class="field"><span>Age</span><select name="AgeGroup" required><option value="">Choose…</option><option value="1">18–24</option><option value="2">25–29</option><option value="3">30–34</option><option value="4">35–39</option><option value="5">40–44</option><option value="6">45–49</option><option value="7">50–54</option><option value="8">55–59</option><option value="9">60–64</option><option value="10">65–69</option><option value="11">70–74</option><option value="12">75–79</option><option value="13">80 or older</option></select></label><label class="field"><span>Sex</span><select name="Male" required><option value="">Choose…</option><option value="0">Female</option><option value="1">Male</option></select></label><label class="field"><span>Height (cm)</span><input type="number" name="height" min="100" max="250" step="1" value=""></label><label class="field"><span>Weight (kg)</span><input type="number" name="weight" min="30" max="300" step="0.1" value=""></label></div></section><section class="card"><h2>General health</h2><div class="grid"><label class="field"><span>How is your health in general?</span><select name="GenHealth" required><option value="">Choose…</option><option value="1">Excellent</option><option value="2">Very good</option><option value="3">Good</option><option value="4">Fair</option><option value="5">Poor</option></select></label><label class="field"><span>Days of poor physical health (last 30)</span><input type="number" name="PhysHealthDays" min="0" max="30" step="1" value="0" required></label><label class="field"><span>Days of poor mental health (last 30)</span><input type="number" name="MentHealthDays" min="0" max="30" step="1" value="0" required></label><fieldset class="toggle"><legend>Serious difficulty walking or climbing stairs</legend><div><label><input type="radio" name="DiffWalk" value="0" checked><span>No</span></label><label><input type="radio" name="DiffWalk" value="1"><span>Yes</span></label></div></fieldset></div></section><section class="card"><h2>Medical history</h2><div class="grid"><fieldset class="toggle"><legend>High blood pressure</legend><div><label><input type="radio" name="HighBP" value="0" checked><span>No</span></label><label><input type="radio" name="HighBP" value="1"><span>Yes</span></label><label><input type="radio" name="HighBP" value=""><span>Not sure</span></label></div></fieldset><label class="field"><span>Last cholesterol check</span><select name="CholCheck"><option value="">Not sure</option><option value="1">Within the past 5 years</option><option value="2">More than 5 years ago</option><option value="3">Never</option></select></label><fieldset class="toggle"><legend>High cholesterol</legend><div><label><input type="radio" name="HighChol" value="0" checked><span>No</span></label><label><input type="radio" name="HighChol" value="1"><span>Yes</span></label><label><input type="radio" name="HighChol" value=""><span>Not sure</span></label></div></fieldset><fieldset class="toggle"><legend>Heart disease or heart attack</legend><div><label><input type="radio" name="HeartDisease" value="0" checked><span>No</span></label><label><input type="radio" name="HeartDisease" value="1"><span>Yes</span></label></div></fieldset><fieldset class="toggle"><legend>Stroke</legend><div><label><input type="radio" name="Stroke" value="0" checked><span>No</span></label><label><input type="radio" name="Stroke" value="1"><span>Yes</span></label></div></fieldset><fieldset class="toggle"><legend>Kidney disease</legend><div><label><input type="radio" name="KidneyDisease" value="0" checked><span>No</span></label><label><input type="radio" name="KidneyDisease" value="1"><span>Yes</span></label></div></fieldset><fieldset class="toggle"><legend>COPD or chronic bronchitis</legend><div><label><input type="radio" name="COPD" value="0" checked><span>No</span></label><label><input type="radio" name="COPD" value="1"><span>Yes</span></label></div></fieldset><fieldset class="toggle"><legend>Asthma</legend><div><label><input type="radio" name="Asthma" value="0" checked><span>No</span></label><label><input type="radio" name="Asthma" value="1"><span>Yes</span></label></div></fieldset><fieldset class="toggle"><legend>Arthritis</legend><div><label><input type="radio" name="Arthritis" value="0" checked><span>No</span></label><label><input type="radio" name="Arthritis" value="1"><span>Yes</span></label></div></fieldset><fieldset class="toggle"><legend>Depression</legend><div><label><input type="radio" name="Depression" value="0" checked><span>No</span></label><label><input type="radio" name="Depression" value="1"><span>Yes</span></label></div></fieldset></div></section><section class="card"><h2>Lifestyle</h2><div class="grid"><label class="field"><span>Smoking</span><select name="Smoker"><option value="">Prefer not to say</option><option value="4">Never smoked</option><option value="3">Former smoker</option><option value="2">Smoke some days</option><option value="1">Smoke every day</option></select></label><fieldset class="toggle"><legend>Any exercise in the past month</legend><div><label><input type="radio" name="PhysActivity" value="0"><span>No</span></label><label><input type="radio" name="PhysActivity" value="1" checked><span>Yes</span></label></div></fieldset><fieldset class="toggle"><legend>Heavy drinking (men over 14 drinks a week, women over 7)</legend><div><label><input type="radio" name="HeavyDrinker" value="0" checked><span>No</span></label><label><input type="radio" name="HeavyDrinker" value="1"><span>Yes</span></label></div></fieldset><fieldset class="toggle"><legend>Eat fruit at least once a day</legend><div><label><input type="radio" name="Fruits" value="0"><span>No</span></label><label><input type="radio" name="Fruits" value="1" checked><span>Yes</span></label></div></fieldset><fieldset class="toggle"><legend>Eat vegetables at least once a day</legend><div><label><input type="radio" name="Veggies" value="0"><span>No</span></label><label><input type="radio" name="Veggies" value="1" checked><span>Yes</span></label></div></fieldset></div></section><section class="card"><h2>Background</h2><div class="grid"><label class="field"><span>Education</span><select name="Education"><option value="">Prefer not to say</option><option value="1">Did not finish high school</option><option value="2">High school graduate</option><option value="3">Some college</option><option value="4">College graduate</option></select></label><label class="field"><span>Household income per year (USD)</span><select name="Income"><option value="">Prefer not to say</option><option value="1">Under 15,000</option><option value="2">15,000 – 25,000</option><option value="3">25,000 – 35,000</option><option value="4">35,000 – 50,000</option><option value="5">50,000 or more</option></select></label><label class="field"><span>Race / ethnicity (US survey groups)</span><select name="Race"><option value="">Prefer not to say</option><option value="1">White</option><option value="2">Black</option><option value="3">Other</option><option value="4">Multiracial</option><option value="5">Hispanic</option></select></label><label class="field"><span>Marital status</span><select name="Marital"><option value="">Prefer not to say</option><option value="1">Married</option><option value="2">Divorced</option><option value="3">Widowed</option><option value="4">Separated</option><option value="5">Never married</option><option value="6">Living with a partner</option></select></label><fieldset class="toggle"><legend>Have health insurance</legend><div><label><input type="radio" name="HealthPlan" value="0"><span>No</span></label><label><input type="radio" name="HealthPlan" value="1" checked><span>Yes</span></label></div></fieldset><fieldset class="toggle"><legend>Skipped a doctor visit because of cost (past year)</legend><div><label><input type="radio" name="NoDocBcCost" value="0" checked><span>No</span></label><label><input type="radio" name="NoDocBcCost" value="1"><span>Yes</span></label></div></fieldset></div></section><button type="submit">Check my risk</button></form>
 <div id="result" class="card" hidden aria-live="polite">
   <h2 id="title"></h2>
@@ -48,6 +73,14 @@ button{width:100%;height:48px;border:0;border-radius:12px;background:var(--accen
 const form = document.getElementById('form'), box = document.getElementById('result');
 const $ = id => document.getElementById(id);
 form.addEventListener('input', () => box.hidden = true);   // hide an outdated result
+
+// spinner on the button while waiting for the server
+function loading(button, on) {
+  if (on) button.dataset.text = button.textContent;
+  button.textContent = on ? 'Please wait…' : button.dataset.text;
+  button.disabled = on;
+  button.classList.toggle('loading', on);
+}
 
 function show(title, score, advice, color) {
   $('title').textContent = title; $('advice').textContent = advice;
@@ -68,6 +101,8 @@ form.addEventListener('submit', async e => {
   if (data.BMI !== null && (data.BMI < 12 || data.BMI > 80))
     return show('Please check height and weight', null, 'They give an impossible BMI.', 'var(--warn)');
   if (data.CholCheck === 3) data.HighChol = null;   // never tested, so unknown
+  const button = form.querySelector('button[type=submit]');
+  loading(button, true);
   try {
     const res = await fetch('predict', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)});
     if (!res.ok) throw new Error(res.status);
@@ -77,6 +112,44 @@ form.addEventListener('submit', async e => {
          r.at_risk ? 'var(--warn)' : 'var(--good)');
   } catch {
     show('Something went wrong', null, 'The server did not answer. Is it still running?', 'var(--warn)');
+  } finally {
+    loading(button, false);
+  }
+});
+
+// ---- CSV file ----
+$('file').addEventListener('change', () => $('csvResult').hidden = true);
+$('csvForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const body = new FormData();
+  body.append('file', $('file').files[0]);
+  const table = $('preview'), link = $('download');
+  table.replaceChildren(); link.hidden = true; $('csvResult').hidden = false;
+  $('summary').textContent = 'Predicting…';
+  const button = $('csvForm').querySelector('button');
+  loading(button, true);
+  try {
+    const res = await fetch('predict_csv', {method: 'POST', body});
+    const r = await res.json();
+    if (!res.ok) { $('summary').textContent = r.detail; return; }
+    $('summary').textContent = `${r.scored} of ${r.total} rows scored, ${r.at_risk} at risk.` + (r.scored < r.total ? ` ${r.total - r.scored} rows have invalid values (see Result).` : '') +
+      (r.total > 1000 ? ' Showing the first 1000; download to see all.' : '');
+    const line = (cells, tag) => {
+      const tr = table.insertRow();
+      for (const c of cells) tr.appendChild(document.createElement(tag)).textContent = c;
+    };
+    const cells = x => [x.row, x.score === null ? '' : Math.round(x.score * 100),
+                        x.at_risk === null ? x.error : (x.at_risk ? 'At risk' : 'Lower risk')];
+    line(['Row', 'Score / 100', 'Result'], 'th');
+    r.results.slice(0, 1000).forEach(x => line(cells(x), 'td'));
+    const out = ['row,score,at_risk,error', ...r.results.map(x => [x.row, x.score ?? '', x.at_risk ?? '', `"${x.error}"`].join(','))];
+    URL.revokeObjectURL(link.href);
+    link.href = URL.createObjectURL(new Blob([out.join('\n')], {type: 'text/csv'}));
+    link.hidden = false;
+  } catch {
+    $('summary').textContent = 'The server did not answer. Is it still running?';
+  } finally {
+    loading(button, false);
   }
 });
 </script>

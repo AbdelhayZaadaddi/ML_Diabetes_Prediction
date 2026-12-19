@@ -1,5 +1,6 @@
 fastapi
 uvicorn
+python-multipart
 # same versions as the ones used to train the model
 scikit-learn==1.9.0
 pandas==3.0.3

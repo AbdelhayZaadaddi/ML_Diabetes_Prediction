@@ -15,4 +15,8 @@ uvicorn main:app --reload
 
 Then open http://127.0.0.1:8000 (API documentation: http://127.0.0.1:8000/docs).
 
+## CSV files
+
+The page can score a whole CSV file (up to 5 MB). Download the template from the page to get the column names. Empty cells mean "don't know", extra columns are ignored, and the results keep the order of the rows.
+
 The score is for ranking risk. It is not a probability and not a medical diagnosis.
