@@ -148,8 +148,9 @@ def predict_csv(file: UploadFile):
 
     checked = [check_row(r, delimiter == ";") for r in rows]
     results = [{"row": i + 1, "score": None, "at_risk": None,
-                "ignored": ", ".join(f"{k} = {v}" for k, v in wrong.items())}
-               for i, (_, wrong) in enumerate(checked)]
+                "ignored": ", ".join(f"{k} = {v}" for k, v in wrong.items()),
+                "age": values.get("AgeGroup"), "bmi": values.get("BMI")}   # for the charts
+               for i, (values, wrong) in enumerate(checked)]
     good = [i for i, (values, _) in enumerate(checked) if values]   # skip rows with nothing usable
     if good:
         table = pd.DataFrame([checked[i][0] for i in good])

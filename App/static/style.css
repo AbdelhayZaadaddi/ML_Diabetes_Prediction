@@ -58,6 +58,16 @@ tr.flagged td:last-child{color:var(--warn)}
 .hbar i{display:block;height:14px;background:var(--accent);border-radius:0 4px 4px 0}
 .hbar b{font-weight:600;text-align:right;font-variant-numeric:tabular-nums}
 .hbar:hover{background:var(--soft)}
+.histogram{display:flex;align-items:flex-end;gap:2px;height:160px;border-bottom:1px solid var(--line)}
+.histogram div{flex:1;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%}
+.histogram div:hover{background:var(--soft)}
+.histogram div:nth-child(5){border-right:1px dashed var(--muted)}
+.histogram i{width:100%;max-width:48px;background:var(--accent);border-radius:4px 4px 0 0}
+.histogram b{font-size:12px;font-weight:600}
+.axis{display:flex;justify-content:space-between;font-size:12px;color:var(--muted);margin-top:4px}
+#charts{margin-bottom:12px}
+#charts .two{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
+@media (max-width:420px){#charts .two{grid-template-columns:1fr}}
 svg{width:100%;max-width:360px;display:block;margin:auto}
 svg text{fill:var(--muted);font-size:11px}
 svg .grid{stroke:var(--line)}

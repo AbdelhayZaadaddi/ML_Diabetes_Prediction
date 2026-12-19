@@ -47,6 +47,18 @@
   <section class="card" id="csvResult" hidden aria-live="polite">
     <p id="summary"></p>
     <div id="problems" class="warning" hidden></div>
+    <div id="charts" hidden>
+      <div id="fileTiles" class="tiles"></div>
+      <h3>How the scores are spread</h3>
+      <div id="histogram" class="histogram"></div>
+      <div class="axis"><span>0</span><span>Lower risk ← 50 → At risk</span><span>100</span></div>
+      <div class="two">
+        <div><h3>At risk by age (this file)</h3><div id="fileAge"></div></div>
+        <div><h3>At risk by BMI (this file)</h3><div id="fileBMI"></div></div>
+      </div>
+      <p class="note">n = number of rows in the group. Small groups can change a lot by chance.</p>
+      <h3>Results row by row</h3>
+    </div>
     <div id="tools" class="tools">
       <label>Sort by <select id="order">
         <option value="file">File order</option>

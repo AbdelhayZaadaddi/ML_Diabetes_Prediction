@@ -79,6 +79,46 @@ function draw() {
   link.href = URL.createObjectURL(new Blob([out.join('\n')], {type: 'text/csv'}));
 }
 
+// charts for the whole file
+const ageNames = ['18-24', '25-29', '30-34', '35-39', '40-44', '45-49', '50-54', '55-59', '60-64', '65-69', '70-74', '75-79', '80+'];
+const bmiBands = [['Under 18.5', 0, 18.5], ['18.5-25', 18.5, 25], ['25-30', 25, 30],
+                  ['30-35', 30, 35], ['35-40', 35, 40], ['40 and over', 40, Infinity]];
+
+function drawCharts() {
+  const scored = results.filter(x => x.score !== null);
+  $('charts').hidden = !scored.length;
+  if (!scored.length) return;
+  const share = rows => rows.filter(x => x.at_risk).length / rows.length;
+  const atRisk = scored.filter(x => x.at_risk).length;
+  tiles('fileTiles', [
+    ['Rows scored', number(scored.length)],
+    ['At risk', `${number(atRisk)} (${percent(share(scored))})`],
+    ['Lower risk', number(scored.length - atRisk)],
+    ['Average score', Math.round(scored.reduce((sum, x) => sum + x.score, 0) / scored.length * 100) + ' / 100'],
+    ['With wrong values', number(results.filter(x => x.ignored).length)],
+  ]);
+
+  // histogram: 10 bins of 10 points
+  const bins = Array(10).fill(0);
+  for (const x of scored) bins[Math.min(9, Math.floor(x.score * 10))]++;
+  const max = Math.max(...bins);
+  $('histogram').replaceChildren(...bins.map((count, i) => {
+    const column = el('div'), bar = el('i');
+    bar.style.height = count / max * 130 + 'px';
+    column.title = `Score ${i * 10} to ${i * 10 + 10}: ${number(count)} rows`;
+    column.append(el('b', number(count)), bar);
+    return column;
+  }));
+
+  const groups = list => list.filter(([, rows]) => rows.length)
+    .map(([label, rows]) => ({label: `${label} (n=${rows.length})`, value: share(rows)}));
+  const byAge = groups(ageNames.map((name, i) => [name, scored.filter(x => x.age === i + 1)]));
+  const byBMI = groups(bmiBands.map(([name, low, high]) =>
+    [name, scored.filter(x => x.bmi !== null && x.bmi >= low && x.bmi < high)]));
+  for (const [id, data] of [['fileAge', byAge], ['fileBMI', byBMI]])
+    data.length ? bars(id, data, percent) : $(id).replaceChildren(el('p', 'No values in this file.', 'note'));
+}
+
 // one short message per column instead of one long message per row
 function showProblems(r) {
   const box = $('problems');
@@ -94,7 +134,7 @@ function showProblems(r) {
 function showResults(visible) {
   for (const id of ['tools']) $(id).hidden = !visible;
   $('preview').parentElement.hidden = !visible;
-  if (!visible) $('problems').hidden = true;
+  if (!visible) $('problems').hidden = $('charts').hidden = true;
 }
 
 $('order').addEventListener('change', draw);
@@ -114,7 +154,7 @@ $('csvForm').addEventListener('submit', async e => {
     results = r.results;
     $('summary').textContent = `${r.scored} of ${r.total} rows scored, ${r.at_risk} at risk.` +
       (r.total > 1000 ? ' Showing 1000 rows; download to see all.' : '');
-    showProblems(r); showResults(true); draw();
+    showProblems(r); showResults(true); drawCharts(); draw();
   } catch {
     $('summary').textContent = 'The server did not answer. Is it still running?';
   } finally {
@@ -166,7 +206,7 @@ function el(tag, text, className) {
 
 // horizontal bars, one series, value written next to each bar
 function bars(id, items, format, tip) {
-  const max = Math.max(...items.map(d => d.value));
+  const max = Math.max(...items.map(d => d.value)) || 1;
   $(id).replaceChildren(...items.map(d => {
     const row = el('div', undefined, 'hbar');
     const track = el('div'), bar = el('i');
