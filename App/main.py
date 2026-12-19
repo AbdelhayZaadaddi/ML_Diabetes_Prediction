@@ -8,6 +8,7 @@ import joblib
 import pandas as pd
 from fastapi import FastAPI, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
+from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 APP_DIR = Path(__file__).parent
@@ -57,6 +58,7 @@ class Person(BaseModel):
 
 
 app = FastAPI(title="Diabetes Risk Demo")
+app.mount("/static", StaticFiles(directory=APP_DIR / "static"), name="static")
 
 
 @app.get("/")

@@ -15,6 +15,10 @@ uvicorn main:app --reload
 
 Then open http://127.0.0.1:8000 (API documentation: http://127.0.0.1:8000/docs).
 
+## Model and data tab
+
+Shows the test scores, confusion matrix, ROC curve, feature importance and a summary of the data. The numbers are in `static/model_info.json`; after changing the model or the data, rebuild it with `python build_model_info.py`.
+
 ## CSV files
 
 The page can score a whole CSV file (up to 5 MB). Download the template from the page to get the column names. Empty cells mean "don't know", and extra columns are ignored. A wrong value (for example `Income = 8`) is treated like "don't know" and listed next to its row. The results can be sorted by file order, score or wrong values, and the download follows the chosen order.

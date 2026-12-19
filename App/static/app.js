@@ -1,0 +1,253 @@
+const form = document.getElementById('form'), box = document.getElementById('result');
+const $ = id => document.getElementById(id);
+form.addEventListener('input', () => box.hidden = true);   // hide an outdated result
+
+// spinner on the button while waiting for the server
+function loading(button, on) {
+  if (on) button.dataset.text = button.textContent;
+  button.textContent = on ? 'Please wait…' : button.dataset.text;
+  button.disabled = on;
+  button.classList.toggle('loading', on);
+}
+
+function show(title, score, advice, color) {
+  $('title').textContent = title; $('advice').textContent = advice;
+  $('score').textContent = score === null ? '' : score + ' / 100';
+  $('score').style.color = $('title').style.color = color;
+  $('fill').parentElement.hidden = score === null;
+  $('fill').style.width = score + '%'; $('fill').style.background = color;
+  box.hidden = false; box.scrollIntoView({behavior: 'smooth'});
+}
+
+form.addEventListener('submit', async e => {
+  e.preventDefault();
+  const data = {};
+  for (const [key, value] of new FormData(form)) data[key] = value === '' ? null : Number(value);
+  const {height, weight} = data;
+  delete data.height; delete data.weight;
+  data.BMI = height && weight ? +(weight / (height / 100) ** 2).toFixed(2) : null;
+  if (data.BMI !== null && (data.BMI < 12 || data.BMI > 80))
+    return show('Please check height and weight', null, 'They give an impossible BMI.', 'var(--warn)');
+  if (data.CholCheck === 3) data.HighChol = null;   // never tested, so unknown
+  const button = form.querySelector('button[type=submit]');
+  loading(button, true);
+  try {
+    const res = await fetch('predict', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)});
+    if (!res.ok) throw new Error(res.status);
+    const r = await res.json();
+    show(r.at_risk ? 'At risk' : 'Lower risk', Math.round(r.score * 100),
+         r.at_risk ? 'Consider asking a doctor for a blood sugar test.' : 'No strong warning signs, but this does not rule out diabetes.',
+         r.at_risk ? 'var(--warn)' : 'var(--good)');
+  } catch {
+    show('Something went wrong', null, 'The server did not answer. Is it still running?', 'var(--warn)');
+  } finally {
+    loading(button, false);
+  }
+});
+
+// ---- CSV file ----
+let results = [];   // rows of the last file, in file order
+
+const orders = {
+  file:    (a, b) => a.row - b.row,
+  high:    (a, b) => (b.score ?? -1) - (a.score ?? -1),
+  low:     (a, b) => (a.score ?? 2) - (b.score ?? 2),       // unscored rows stay last
+  flagged: (a, b) => !!b.ignored - !!a.ignored,
+};
+
+// draw the table and the download file in the chosen order
+function draw() {
+  const sorted = [...results].sort(orders[$('order').value]);
+  const table = $('preview');
+  table.replaceChildren();
+  const line = (cells, tag) => {
+    const tr = table.insertRow();
+    for (const c of cells) tr.appendChild(document.createElement(tag)).textContent = c;
+    return tr;
+  };
+  line(['Row', 'Score / 100', 'Result', 'Ignored values'], 'th');
+  for (const x of sorted.slice(0, 1000)) {
+    const tr = line([x.row, x.score === null ? '–' : Math.round(x.score * 100),
+                     x.at_risk === null ? 'Not scored' : (x.at_risk ? 'At risk' : 'Lower risk'),
+                     x.ignored], 'td');
+    if (x.ignored) tr.className = 'flagged';
+  }
+  const out = ['row,score,at_risk,ignored_values',
+               ...sorted.map(x => [x.row, x.score ?? '', x.at_risk ?? '', `"${x.ignored.replaceAll('"', '""')}"`].join(','))];
+  const link = $('download');
+  URL.revokeObjectURL(link.href);
+  link.href = URL.createObjectURL(new Blob([out.join('\n')], {type: 'text/csv'}));
+}
+
+// one short message per column instead of one long message per row
+function showProblems(r) {
+  const box = $('problems');
+  box.replaceChildren();
+  box.hidden = !r.flagged;
+  if (!r.flagged) return;
+  box.append(`${r.flagged} rows have wrong values. They were scored without them, so their score is less reliable.`);
+  const list = box.appendChild(document.createElement('ul'));
+  for (const p of r.problems)
+    list.appendChild(document.createElement('li')).textContent = `${p.column}: ${p.rows} rows (allowed: ${p.allowed})`;
+}
+
+function showResults(visible) {
+  for (const id of ['tools']) $(id).hidden = !visible;
+  $('preview').parentElement.hidden = !visible;
+  if (!visible) $('problems').hidden = true;
+}
+
+$('order').addEventListener('change', draw);
+$('file').addEventListener('change', () => $('csvResult').hidden = true);
+$('csvForm').addEventListener('submit', async e => {
+  e.preventDefault();
+  const body = new FormData();
+  body.append('file', $('file').files[0]);
+  const button = $('csvForm').querySelector('button');
+  showResults(false); $('csvResult').hidden = false;
+  $('summary').textContent = 'Predicting…';
+  loading(button, true);
+  try {
+    const res = await fetch('predict_csv', {method: 'POST', body});
+    const r = await res.json();
+    if (!res.ok) { $('summary').textContent = r.detail; return; }
+    results = r.results;
+    $('summary').textContent = `${r.scored} of ${r.total} rows scored, ${r.at_risk} at risk.` +
+      (r.total > 1000 ? ' Showing 1000 rows; download to see all.' : '');
+    showProblems(r); showResults(true); draw();
+  } catch {
+    $('summary').textContent = 'The server did not answer. Is it still running?';
+  } finally {
+    loading(button, false);
+  }
+});
+
+// ---- drag and drop ----
+const drop = $('drop'), fileInput = $('file');
+const fileName = () => drop.querySelector('span').textContent =
+  fileInput.files[0]?.name ?? 'Drop a CSV file here, or click to choose one';
+fileInput.addEventListener('change', fileName);
+for (const type of ['dragover', 'dragleave', 'drop'])
+  drop.addEventListener(type, e => {
+    e.preventDefault();
+    drop.classList.toggle('over', type === 'dragover');
+    if (type === 'drop' && e.dataTransfer.files.length) {
+      fileInput.files = e.dataTransfer.files;
+      fileInput.dispatchEvent(new Event('change'));
+    }
+  });
+
+// ---- tabs ----
+const tabs = [...document.querySelectorAll('[role=tab]')];
+function openTab(name) {
+  if (!tabs.some(t => t.dataset.tab === name)) name = 'person';
+  for (const t of tabs) {
+    const on = t.dataset.tab === name;
+    t.setAttribute('aria-selected', on);
+    $('panel-' + t.dataset.tab).hidden = !on;
+  }
+  if (name === 'model') loadModel();
+}
+for (const t of tabs) t.addEventListener('click', () => {
+  history.replaceState(null, '', '#' + t.dataset.tab);
+  openTab(t.dataset.tab);
+});
+addEventListener('hashchange', () => openTab(location.hash.slice(1)));
+
+// ---- model & data tab ----
+const number = n => n.toLocaleString('en-US');
+const percent = v => (v * 100).toFixed(1) + '%';
+function el(tag, text, className) {
+  const node = document.createElement(tag);
+  if (text !== undefined) node.textContent = text;
+  if (className) node.className = className;
+  return node;
+}
+
+// horizontal bars, one series, value written next to each bar
+function bars(id, items, format, tip) {
+  const max = Math.max(...items.map(d => d.value));
+  $(id).replaceChildren(...items.map(d => {
+    const row = el('div', undefined, 'hbar');
+    const track = el('div'), bar = el('i');
+    bar.style.width = Math.max(0.5, d.value / max * 100) + '%';
+    track.append(bar);
+    row.title = `${d.label}: ${format(d.value)}` + (tip ? tip(d) : '');
+    row.append(el('span', d.label), track, el('b', format(d.value)));
+    return row;
+  }));
+}
+
+function tiles(id, list) {
+  $(id).replaceChildren(...list.map(([label, value]) => {
+    const tile = el('div', undefined, 'tile');
+    tile.append(el('span', label), el('strong', value));
+    return tile;
+  }));
+}
+
+function table(id, head, rows) {
+  const t = $(id);
+  t.replaceChildren();
+  for (const [i, cells] of [head, ...rows].entries()) {
+    const tr = t.insertRow();
+    for (const c of cells) tr.appendChild(el(i ? 'td' : 'th', c));
+  }
+}
+
+function drawRoc(points) {
+  const x = v => 40 + v * 270, y = v => 280 - v * 270;
+  const ticks = [0, 0.5, 1];
+  $('roc').innerHTML = `<svg viewBox="0 0 320 320" role="img" aria-label="ROC curve">
+    ${ticks.map(t => `<line class="grid" x1="${x(0)}" x2="${x(1)}" y1="${y(t)}" y2="${y(t)}"/>
+      <text x="${x(0) - 6}" y="${y(t) + 4}" text-anchor="end">${t}</text>
+      <text x="${x(t)}" y="${y(0) + 16}" text-anchor="middle">${t}</text>`).join('')}
+    <line class="chance" x1="${x(0)}" y1="${y(0)}" x2="${x(1)}" y2="${y(1)}"/>
+    <polyline class="curve" points="${points.map(([a, b]) => `${x(a)},${y(b)}`).join(' ')}"/>
+    <line class="cross" y1="${y(0)}" y2="${y(1)}" visibility="hidden"/>
+    <circle r="4" visibility="hidden"/>
+    <text x="${x(0.5)}" y="316" text-anchor="middle">False positive rate</text>
+    <text transform="translate(10 ${y(0.5)}) rotate(-90)" text-anchor="middle">True positive rate (recall)</text>
+  </svg><p class="note" id="rocTip">Move over the chart to read values.</p>`;
+  const svg = $('roc').querySelector('svg'), cross = svg.querySelector('.cross'), dot = svg.querySelector('circle');
+  svg.addEventListener('pointermove', e => {
+    const box = svg.getBoundingClientRect();
+    const v = Math.min(1, Math.max(0, ((e.clientX - box.left) / box.width * 320 - 40) / 270));
+    const [a, b] = points[Math.round(v * (points.length - 1))];
+    cross.setAttribute('x1', x(a)); cross.setAttribute('x2', x(a));
+    dot.setAttribute('cx', x(a)); dot.setAttribute('cy', y(b));
+    cross.setAttribute('visibility', 'visible'); dot.setAttribute('visibility', 'visible');
+    $('rocTip').textContent = `False positive rate ${percent(a)}, recall ${percent(b)}`;
+  });
+}
+
+let modelLoaded = false;
+async function loadModel() {
+  if (modelLoaded) return;
+  modelLoaded = true;
+  try {
+    const res = await fetch('static/model_info.json');
+    if (!res.ok) throw new Error(res.status);
+    const d = await res.json();
+    tiles('tiles', Object.entries(d.scores).map(([k, v]) => [k, k === 'ROC-AUC' ? v.toFixed(3) : percent(v)]));
+    const [[tn, fp], [fn, tp]] = d.confusion;
+    $('scoreNote').textContent = `On ${number(d.test)} people the model never saw: it finds ${number(tp)} of ${number(tp + fn)} people at risk, ` +
+      `and also flags ${number(fp)} people who are not.`;
+    table('confusion', ['', 'Predicted: No', 'Predicted: At risk'],
+          [['Really: No', number(tn), number(fp)], ['Really: At risk', number(fn), number(tp)]]);
+    drawRoc(d.roc);
+    bars('importance', d.importance, v => v.toFixed(3));
+    bars('compared', d.compared, v => v.toFixed(3));
+    tiles('dataTiles', [['People', number(d.rows)], ['Columns used', d.features],
+                        ['Training (80%)', number(d.train)], ['Test (20%)', number(d.test)]]);
+    bars('classes', d.classes, number);
+    for (const key of ['byAge', 'byBMI', 'byHealth']) bars(key, d[key], percent, x => ` of ${number(x.n)} people`);
+    table('columns', ['Column', 'Meaning', 'Missing'], d.columns.map(c => [c.name, c.meaning, percent(c.missing)]));
+    $('modelBody').hidden = false; $('modelStatus').hidden = true;
+  } catch {
+    modelLoaded = false;
+    $('modelStatus').textContent = 'Could not load the model information.';
+  }
+}
+
+openTab(location.hash.slice(1));
