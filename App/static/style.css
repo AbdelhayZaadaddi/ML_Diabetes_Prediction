@@ -73,6 +73,12 @@ tr.flagged td:last-child{color:var(--warn)}
 #charts{margin-bottom:12px}
 #charts .two{grid-template-columns:repeat(auto-fit,minmax(300px,1fr))}
 @media (max-width:420px){#charts .two{grid-template-columns:1fr}}
+.reason{display:grid;grid-template-columns:minmax(150px,45%) 1fr 56px;gap:10px;align-items:center;padding:6px 0;border-bottom:1px solid var(--line);font-size:14px}
+.reason small{display:block;color:var(--muted);font-size:12px}
+.reason small.caution{color:var(--warn)}
+.reason i{display:block;height:12px;border-radius:0 4px 4px 0;background:var(--accent)}
+.reason.up i{background:var(--warn)}
+.reason b{text-align:right;font-size:13px;white-space:nowrap}
 svg{width:100%;max-width:360px;display:block;margin:auto}
 svg text{fill:var(--muted);font-size:11px}
 svg .grid{stroke:var(--line)}

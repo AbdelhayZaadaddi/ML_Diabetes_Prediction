@@ -10,7 +10,27 @@ function loading(button, on) {
   button.classList.toggle('loading', on);
 }
 
-function show(title, score, advice, color) {
+function showReasons(reasons) {
+  $('why').hidden = !reasons;
+  if (!reasons) return;
+  const max = Math.max(...reasons.map(r => Math.abs(r.points)), 1);
+  $('reasons').replaceChildren(...reasons.map(r => {
+    const up = r.points > 0, row = el('div', undefined, 'reason ' + (up ? 'up' : 'down'));
+    const label = el('span', r.answer);
+    label.append(el('small', 'compared with ' + r.reference));
+    if (r.answer === 'Heavy drinking: yes' && !up)
+      label.append(el('small', 'A pattern in the survey data only. It does NOT mean drinking protects you.', 'caution'));
+    const track = el('div'), bar = el('i');
+    bar.style.width = Math.abs(r.points) / max * 100 + '%';
+    track.append(bar);
+    row.append(label, track, el('b', (up ? '▲ +' : '▼ −') + Math.abs(r.points)));
+    return row;
+  }));
+  if (!reasons.length) $('reasons').replaceChildren(el('p', 'No single answer changes the score much.'));
+}
+
+function show(title, score, advice, color, reasons) {
+  showReasons(reasons);
   $('title').textContent = title; $('advice').textContent = advice;
   $('score').textContent = score === null ? '' : score + ' / 100';
   $('score').style.color = $('title').style.color = color;
@@ -37,7 +57,7 @@ form.addEventListener('submit', async e => {
     const r = await res.json();
     show(r.at_risk ? 'At risk' : 'Lower risk', Math.round(r.score * 100),
          r.at_risk ? 'Consider asking a doctor for a blood sugar test.' : 'No strong warning signs, but this does not rule out diabetes.',
-         r.at_risk ? 'var(--warn)' : 'var(--good)');
+         r.at_risk ? 'var(--warn)' : 'var(--good)', r.reasons);
   } catch {
     show('Something went wrong', null, 'The server did not answer. Is it still running?', 'var(--warn)');
   } finally {

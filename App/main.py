@@ -67,12 +67,67 @@ def home():
     return FileResponse(APP_DIR / "static" / "index.html")
 
 
+# ---------- why this score? ----------
+AGES = ["18–24", "25–29", "30–34", "35–39", "40–44", "45–49", "50–54", "55–59",
+        "60–64", "65–69", "70–74", "75–79", "80 or older"]
+
+
+def yes_no(label):
+    return lambda v: f"{label}: {'yes' if v else 'no'}"
+
+
+# column: (reference answer, how to write an answer)
+# Sex, race, marital status, education, income and insurance are not listed:
+# there is no meaningful "reference" answer for them.
+FACTORS = {
+    "BMI": (22, lambda v: f"BMI {v:.1f}"),
+    "AgeGroup": (8, lambda v: f"Age {AGES[v - 1]}"),
+    "GenHealth": (2, lambda v: "General health: " + ["excellent", "very good", "good", "fair", "poor"][v - 1]),
+    "PhysHealthDays": (0, lambda v: f"Days of poor physical health: {v}"),
+    "MentHealthDays": (0, lambda v: f"Days of poor mental health: {v}"),
+    "HighBP": (0, yes_no("High blood pressure")),
+    "HighChol": (0, yes_no("High cholesterol")),
+    "CholCheck": (1, lambda v: "Cholesterol check: " + ["within 5 years", "over 5 years ago", "never"][v - 1]),
+    "HeartDisease": (0, yes_no("Heart disease")),
+    "Stroke": (0, yes_no("Stroke")),
+    "KidneyDisease": (0, yes_no("Kidney disease")),
+    "COPD": (0, yes_no("COPD")),
+    "Asthma": (0, yes_no("Asthma")),
+    "Arthritis": (0, yes_no("Arthritis")),
+    "Depression": (0, yes_no("Depression")),
+    "DiffWalk": (0, yes_no("Difficulty walking")),
+    "Smoker": (4, lambda v: "Smoking: " + ["every day", "some days", "former smoker", "never"][v - 1]),
+    "PhysActivity": (1, yes_no("Exercise in the past month")),
+    "HeavyDrinker": (0, yes_no("Heavy drinking")),
+    "Fruits": (1, yes_no("Fruit every day")),
+    "Veggies": (1, yes_no("Vegetables every day")),
+}
+
+
+def explain(answers):
+    """Change one answer at a time to its reference and see how the score moves.
+    Returns (score, reasons). "points" > 0 means the answer raises the score."""
+    changed = [name for name, (ref, _) in FACTORS.items()
+               if answers[name] is not None and answers[name] != ref]
+    rows = [answers] + [{**answers, name: FACTORS[name][0]} for name in changed]
+    table = pd.DataFrame(rows).astype(float)
+    scores = model.predict_proba(table[list(model.feature_names_in_)])[:, 1]
+
+    reasons = []
+    for name, other in zip(changed, scores[1:]):
+        points = round(float(scores[0] - other) * 100)
+        if points:
+            ref, text = FACTORS[name]
+            reasons.append({"answer": text(answers[name]), "reference": text(ref), "points": points})
+    reasons.sort(key=lambda r: -abs(r["points"]))
+    return float(scores[0]), reasons[:6]
+
+
 @app.post("/predict")
 def predict(person: Person):
-    # a table with one row; None becomes NaN so the imputer can fill it
-    row = pd.DataFrame([person.model_dump()]).astype(float)
-    score = float(model.predict_proba(row[list(model.feature_names_in_)])[0, 1])
-    return {"score": round(score, 3), "at_risk": bool(model.predict(row[list(model.feature_names_in_)])[0])}
+    score, reasons = explain(person.model_dump())
+    # same cut-off as model.predict for two classes
+    return {"score": round(score, 3), "at_risk": score > 0.5, "reasons": reasons}
 
 
 # ---------- CSV files ----------
