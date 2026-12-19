@@ -37,6 +37,11 @@ table{width:100%;border-collapse:collapse;font-size:14px;margin:8px 0}
 th,td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);vertical-align:top}
 th{position:sticky;top:0;background:var(--card)}
 .scroll{max-height:420px;overflow:auto}
+.warning{border:1px solid var(--warn);border-radius:10px;padding:10px 14px;margin-bottom:12px;font-size:14px}
+.warning ul{margin:6px 0 0;padding-left:18px}
+.tools{margin-bottom:8px}
+.tools select{width:auto}
+tr.flagged td:last-child{color:var(--warn)}
 button:disabled{opacity:.7;cursor:wait}
 button.loading::before{content:"";display:inline-block;width:14px;height:14px;margin-right:8px;vertical-align:-2px;border:2px solid #fff;border-right-color:transparent;border-radius:50%;animation:spin .7s linear infinite}
 @keyframes spin{to{transform:rotate(360deg)}}
@@ -55,6 +60,15 @@ button.loading::before{content:"";display:inline-block;width:14px;height:14px;ma
   </form>
   <div id="csvResult" hidden aria-live="polite">
     <p id="summary"></p>
+    <div id="problems" class="warning" hidden></div>
+    <div id="tools" class="row tools">
+      <label>Sort by <select id="order">
+        <option value="file">File order</option>
+        <option value="high">Highest score first</option>
+        <option value="low">Lowest score first</option>
+        <option value="flagged">Rows with wrong values first</option>
+      </select></label>
+    </div>
     <div class="scroll"><table id="preview"></table></div>
     <a id="download" download="predictions.csv">Download all results</a>
   </div>
@@ -118,34 +132,75 @@ form.addEventListener('submit', async e => {
 });
 
 // ---- CSV file ----
+let results = [];   // rows of the last file, in file order
+
+const orders = {
+  file:    (a, b) => a.row - b.row,
+  high:    (a, b) => (b.score ?? -1) - (a.score ?? -1),
+  low:     (a, b) => (a.score ?? 2) - (b.score ?? 2),       // unscored rows stay last
+  flagged: (a, b) => !!b.ignored - !!a.ignored,
+};
+
+// draw the table and the download file in the chosen order
+function draw() {
+  const sorted = [...results].sort(orders[$('order').value]);
+  const table = $('preview');
+  table.replaceChildren();
+  const line = (cells, tag) => {
+    const tr = table.insertRow();
+    for (const c of cells) tr.appendChild(document.createElement(tag)).textContent = c;
+    return tr;
+  };
+  line(['Row', 'Score / 100', 'Result', 'Ignored values'], 'th');
+  for (const x of sorted.slice(0, 1000)) {
+    const tr = line([x.row, x.score === null ? '–' : Math.round(x.score * 100),
+                     x.at_risk === null ? 'Not scored' : (x.at_risk ? 'At risk' : 'Lower risk'),
+                     x.ignored], 'td');
+    if (x.ignored) tr.className = 'flagged';
+  }
+  const out = ['row,score,at_risk,ignored_values',
+               ...sorted.map(x => [x.row, x.score ?? '', x.at_risk ?? '', `"${x.ignored.replaceAll('"', '""')}"`].join(','))];
+  const link = $('download');
+  URL.revokeObjectURL(link.href);
+  link.href = URL.createObjectURL(new Blob([out.join('\n')], {type: 'text/csv'}));
+}
+
+// one short message per column instead of one long message per row
+function showProblems(r) {
+  const box = $('problems');
+  box.replaceChildren();
+  box.hidden = !r.flagged;
+  if (!r.flagged) return;
+  box.append(`${r.flagged} rows have wrong values. They were scored without them, so their score is less reliable.`);
+  const list = box.appendChild(document.createElement('ul'));
+  for (const p of r.problems)
+    list.appendChild(document.createElement('li')).textContent = `${p.column}: ${p.rows} rows (allowed: ${p.allowed})`;
+}
+
+function showResults(visible) {
+  for (const id of ['tools', 'download']) $(id).hidden = !visible;
+  $('preview').parentElement.hidden = !visible;
+  if (!visible) $('problems').hidden = true;
+}
+
+$('order').addEventListener('change', draw);
 $('file').addEventListener('change', () => $('csvResult').hidden = true);
 $('csvForm').addEventListener('submit', async e => {
   e.preventDefault();
   const body = new FormData();
   body.append('file', $('file').files[0]);
-  const table = $('preview'), link = $('download');
-  table.replaceChildren(); link.hidden = true; $('csvResult').hidden = false;
-  $('summary').textContent = 'Predicting…';
   const button = $('csvForm').querySelector('button');
+  showResults(false); $('csvResult').hidden = false;
+  $('summary').textContent = 'Predicting…';
   loading(button, true);
   try {
     const res = await fetch('predict_csv', {method: 'POST', body});
     const r = await res.json();
     if (!res.ok) { $('summary').textContent = r.detail; return; }
-    $('summary').textContent = `${r.scored} of ${r.total} rows scored, ${r.at_risk} at risk.` + (r.scored < r.total ? ` ${r.total - r.scored} rows have invalid values (see Result).` : '') +
-      (r.total > 1000 ? ' Showing the first 1000; download to see all.' : '');
-    const line = (cells, tag) => {
-      const tr = table.insertRow();
-      for (const c of cells) tr.appendChild(document.createElement(tag)).textContent = c;
-    };
-    const cells = x => [x.row, x.score === null ? '' : Math.round(x.score * 100),
-                        x.at_risk === null ? x.error : (x.at_risk ? 'At risk' : 'Lower risk')];
-    line(['Row', 'Score / 100', 'Result'], 'th');
-    r.results.slice(0, 1000).forEach(x => line(cells(x), 'td'));
-    const out = ['row,score,at_risk,error', ...r.results.map(x => [x.row, x.score ?? '', x.at_risk ?? '', `"${x.error}"`].join(','))];
-    URL.revokeObjectURL(link.href);
-    link.href = URL.createObjectURL(new Blob([out.join('\n')], {type: 'text/csv'}));
-    link.hidden = false;
+    results = r.results;
+    $('summary').textContent = `${r.scored} of ${r.total} rows scored, ${r.at_risk} at risk.` +
+      (r.total > 1000 ? ' Showing 1000 rows; download to see all.' : '');
+    showProblems(r); showResults(true); draw();
   } catch {
     $('summary').textContent = 'The server did not answer. Is it still running?';
   } finally {

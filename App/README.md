@@ -17,6 +17,6 @@ Then open http://127.0.0.1:8000 (API documentation: http://127.0.0.1:8000/docs).
 
 ## CSV files
 
-The page can score a whole CSV file (up to 5 MB). Download the template from the page to get the column names. Empty cells mean "don't know", extra columns are ignored, and the results keep the order of the rows.
+The page can score a whole CSV file (up to 5 MB). Download the template from the page to get the column names. Empty cells mean "don't know", and extra columns are ignored. A wrong value (for example `Income = 8`) is treated like "don't know" and listed next to its row. The results can be sorted by file order, score or wrong values, and the download follows the chosen order.
 
 The score is for ranking risk. It is not a probability and not a medical diagnosis.

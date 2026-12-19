@@ -77,30 +77,39 @@ COLUMNS = list(Person.model_fields)
 MAX_BYTES = 5_000_000
 
 
+def allowed_values(column):
+    """Text such as "1 to 5", read from the rules of the Person class."""
+    rule = Person.model_json_schema()["properties"][column]
+    rule = rule.get("anyOf", [rule])[0]
+    if "enum" in rule:
+        *first, last = map(str, rule["enum"])
+        return f'{", ".join(first)} or {last}'
+    return f'{rule["minimum"]} to {rule["maximum"]}'
+
+
 def check_row(raw, decimal_comma):
     """Turn one CSV row (text) into numbers. Empty cells mean "don't know".
-    Returns (values, error message)."""
-    values = {}
+    A wrong value is left out (treated like "don't know") and reported.
+    Returns (good values, {column: wrong text})."""
+    values, wrong = {}, {}
     for name in COLUMNS:
         text = (raw.get(name) or "").strip()
         if text == "" or text.lower() == "nan":
             continue
         try:
             number = float(text.replace(",", ".") if decimal_comma else text)
+            values[name] = int(number) if number.is_integer() else number
         except ValueError:
-            return None, f"{name}: not a number"
-        values[name] = int(number) if number.is_integer() else number
-    if not values:
-        return None, "empty row"
+            wrong[name] = text
     try:
         Person.model_validate(values)          # same range checks as the form
     except ValidationError as e:
         # empty cells are allowed in a file, so ignore "missing" errors
-        bad = [f'{x["loc"][0]} = {x["input"]} ({x["msg"].replace("Input should be", "must be")})'
-               for x in e.errors() if x["type"] != "missing"]
-        if bad:
-            return None, "; ".join(bad)
-    return values, ""
+        for error in e.errors():
+            name = error["loc"][0]
+            if error["type"] != "missing" and name in values:
+                wrong[name] = str(values.pop(name))
+    return values, wrong
 
 
 @app.get("/template.csv")
@@ -136,13 +145,20 @@ def predict_csv(file: UploadFile):
         raise HTTPException(400, "The file has no data rows.")
 
     checked = [check_row(r, delimiter == ";") for r in rows]
-    good = [i for i, (values, _) in enumerate(checked) if values is not None]
-    results = [{"row": i + 1, "score": None, "at_risk": None, "error": err}
-               for i, (_, err) in enumerate(checked)]
+    results = [{"row": i + 1, "score": None, "at_risk": None,
+                "ignored": ", ".join(f"{k} = {v}" for k, v in wrong.items())}
+               for i, (_, wrong) in enumerate(checked)]
+    good = [i for i, (values, _) in enumerate(checked) if values]   # skip rows with nothing usable
     if good:
         table = pd.DataFrame([checked[i][0] for i in good])
         table = table.reindex(columns=list(model.feature_names_in_)).astype(float)
         for i, score, risk in zip(good, model.predict_proba(table)[:, 1], model.predict(table)):
             results[i].update(score=round(float(score), 3), at_risk=int(risk))
+
+    # how many rows have a wrong value in each column
+    counts = {c: sum(c in wrong for _, wrong in checked) for c in COLUMNS}
+    problems = [{"column": c, "rows": n, "allowed": allowed_values(c)} for c, n in counts.items() if n]
     return {"total": len(rows), "scored": len(good),
-            "at_risk": sum(r["at_risk"] == 1 for r in results), "results": results}
+            "at_risk": sum(r["at_risk"] == 1 for r in results),
+            "flagged": sum(bool(r["ignored"]) for r in results),
+            "problems": problems, "results": results}
