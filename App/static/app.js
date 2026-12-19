@@ -47,6 +47,7 @@ form.addEventListener('submit', async e => {
 
 // ---- CSV file ----
 let results = [];   // rows of the last file, in file order
+let page = 0;       // current page of the table, starting at 0
 
 const orders = {
   file:    (a, b) => a.row - b.row,
@@ -66,7 +67,15 @@ function draw() {
     return tr;
   };
   line(['Row', 'Score / 100', 'Result', 'Ignored values'], 'th');
-  for (const x of sorted.slice(0, 1000)) {
+  // only the rows of the current page
+  const size = Number($('pageSize').value);
+  const pages = Math.max(1, Math.ceil(sorted.length / size));
+  page = Math.min(Math.max(page, 0), pages - 1);
+  const start = page * size, shown = sorted.slice(start, start + size);
+  $('pageInfo').textContent = `Rows ${number(start + 1)}–${number(start + shown.length)} of ${number(sorted.length)} · page ${page + 1} of ${number(pages)}`;
+  $('first').disabled = $('prev').disabled = page === 0;
+  $('next').disabled = $('last').disabled = page === pages - 1;
+  for (const x of shown) {
     const tr = line([x.row, x.score === null ? '–' : Math.round(x.score * 100),
                      x.at_risk === null ? 'Not scored' : (x.at_risk ? 'At risk' : 'Lower risk'),
                      x.ignored], 'td');
@@ -126,18 +135,34 @@ function showProblems(r) {
   box.hidden = !r.flagged;
   if (!r.flagged) return;
   box.append(`${r.flagged} rows have wrong values. They were scored without them, so their score is less reliable.`);
-  const list = box.appendChild(document.createElement('ul'));
-  for (const p of r.problems)
-    list.appendChild(document.createElement('li')).textContent = `${p.column}: ${p.rows} rows (allowed: ${p.allowed})`;
+  const t = box.appendChild(el('div', undefined, 'scroll')).appendChild(el('table'));
+  const head = t.insertRow();
+  for (const title of ['Column', 'Allowed', 'Wrong value', 'Times']) head.appendChild(el('th', title));
+  for (const p of r.problems) {
+    const lines = [...p.values];
+    if (p.others) lines.push(['other values', p.others]);
+    lines.forEach(([value, times], i) => {
+      const tr = t.insertRow();
+      if (!i) for (const text of [`${p.column} (${p.rows} rows)`, p.allowed])
+        tr.appendChild(el('td', text)).rowSpan = lines.length;
+      for (const text of [value, number(times)]) tr.appendChild(el('td', text));
+    });
+  }
 }
 
 function showResults(visible) {
-  for (const id of ['tools']) $(id).hidden = !visible;
+  for (const id of ['tools', 'pager']) $(id).hidden = !visible;
   $('preview').parentElement.hidden = !visible;
   if (!visible) $('problems').hidden = $('charts').hidden = true;
 }
 
-$('order').addEventListener('change', draw);
+const goTo = n => { page = n; draw(); };
+$('order').addEventListener('change', () => goTo(0));
+$('pageSize').addEventListener('change', () => goTo(0));
+$('first').addEventListener('click', () => goTo(0));
+$('prev').addEventListener('click', () => goTo(page - 1));
+$('next').addEventListener('click', () => goTo(page + 1));
+$('last').addEventListener('click', () => goTo(Infinity));   // draw() limits it
 $('file').addEventListener('change', () => $('csvResult').hidden = true);
 $('csvForm').addEventListener('submit', async e => {
   e.preventDefault();
@@ -152,8 +177,8 @@ $('csvForm').addEventListener('submit', async e => {
     const r = await res.json();
     if (!res.ok) { $('summary').textContent = r.detail; return; }
     results = r.results;
-    $('summary').textContent = `${r.scored} of ${r.total} rows scored, ${r.at_risk} at risk.` +
-      (r.total > 1000 ? ' Showing 1000 rows; download to see all.' : '');
+    page = 0;
+    $('summary').textContent = `${r.scored} of ${r.total} rows scored, ${r.at_risk} at risk.`;
     showProblems(r); showResults(true); drawCharts(); draw();
   } catch {
     $('summary').textContent = 'The server did not answer. Is it still running?';

@@ -21,6 +21,6 @@ Shows the test scores, confusion matrix, ROC curve, feature importance and a sum
 
 ## CSV files
 
-The page can score a whole CSV file (up to 5 MB). Download the template from the page to get the column names. Empty cells mean "don't know", and extra columns are ignored. The results include charts: a summary, the spread of the scores, and the share at risk by age and BMI. A wrong value (for example `Income = 8`) is treated like "don't know" and listed next to its row. The results can be sorted by file order, score or wrong values, and the download follows the chosen order.
+The page can score a whole CSV file (up to 5 MB). Download the template from the page to get the column names. Empty cells mean "don't know", and extra columns are ignored. The results include charts: a summary, the spread of the scores, and the share at risk by age and BMI. A wrong value (for example `Income = 8`) is treated like "don't know" and listed next to its row. A table counts each wrong value per column. The results can be sorted by file order, score or wrong values, and the download follows the chosen order. The table is split into pages (10, 25, 50 or 100 rows); the download always has all rows.
 
 The score is for ranking risk. It is not a probability and not a medical diagnosis.

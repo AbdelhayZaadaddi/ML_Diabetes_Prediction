@@ -1,6 +1,7 @@
 """Diabetes risk demo: FastAPI backend + one HTML page."""
 import csv
 import io
+from collections import Counter
 from pathlib import Path
 from typing import Literal, Optional
 
@@ -159,8 +160,14 @@ def predict_csv(file: UploadFile):
             results[i].update(score=round(float(score), 3), at_risk=int(risk))
 
     # how many rows have a wrong value in each column
-    counts = {c: sum(c in wrong for _, wrong in checked) for c in COLUMNS}
-    problems = [{"column": c, "rows": n, "allowed": allowed_values(c)} for c, n in counts.items() if n]
+    # and which wrong values they are: {column: {value: times}}
+    problems = []
+    for c in COLUMNS:
+        found = Counter(wrong[c] for _, wrong in checked if c in wrong)
+        if found:
+            problems.append({"column": c, "rows": sum(found.values()), "allowed": allowed_values(c),
+                             "values": found.most_common(10),            # the 10 most frequent
+                             "others": sum(n for _, n in found.most_common()[10:])})
     return {"total": len(rows), "scored": len(good),
             "at_risk": sum(r["at_risk"] == 1 for r in results),
             "flagged": sum(bool(r["ignored"]) for r in results),

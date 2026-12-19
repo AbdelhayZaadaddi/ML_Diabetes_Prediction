@@ -68,7 +68,17 @@
       </select></label>
       <a id="download" download="predictions.csv">Download all results</a>
     </div>
-    <div class="scroll"><table id="preview"></table></div>
+    <div class="table-wrap"><table id="preview"></table></div>
+    <div id="pager" class="pager">
+      <label>Rows per page <select id="pageSize"><option>10</option><option>25</option><option>50</option><option>100</option></select></label>
+      <span id="pageInfo" aria-live="polite"></span>
+      <div>
+        <button type="button" id="first">« First</button>
+        <button type="button" id="prev">‹ Previous</button>
+        <button type="button" id="next">Next ›</button>
+        <button type="button" id="last">Last »</button>
+      </div>
+    </div>
   </section>
 </div>
 
