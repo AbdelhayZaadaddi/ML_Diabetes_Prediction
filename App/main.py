@@ -1,6 +1,7 @@
 """Diabetes risk demo: FastAPI backend + one HTML page."""
 import csv
 import io
+import json
 from collections import Counter
 from pathlib import Path
 from typing import Literal, Optional
@@ -170,6 +171,43 @@ def check_row(raw, decimal_comma):
     return values, wrong
 
 
+# (label, column, test): used for "common risk factors"
+COMMON = [
+    ("High blood pressure", "HighBP", lambda v: v == 1),
+    ("High cholesterol", "HighChol", lambda v: v == 1),
+    ("Obesity (BMI 30 or more)", "BMI", lambda v: v >= 30),
+    ("Fair or poor general health", "GenHealth", lambda v: v >= 4),
+    ("Age 60 or older", "AgeGroup", lambda v: v >= 9),
+    ("Difficulty walking", "DiffWalk", lambda v: v == 1),
+    ("Heart disease", "HeartDisease", lambda v: v == 1),
+    ("No exercise in the past month", "PhysActivity", lambda v: v == 0),
+]
+SURVEY = json.loads((APP_DIR / "static" / "model_info.json").read_text()).get("common", {})
+
+
+def common_factors(rows):
+    """Share of the rows that have each risk factor, among the rows that answered."""
+    found = []
+    for label, column, has in COMMON:
+        answers = [values[column] for values in rows if column in values]
+        if answers:
+            found.append({"label": label, "value": sum(map(has, answers)) / len(answers),
+                          "n": len(answers), "survey": SURVEY.get(label)})
+    return sorted(found, key=lambda f: -f["value"])
+
+
+def test_first(checked, results, limit=10):
+    """The people at risk with the highest scores, with what raises their score most."""
+    at_risk = [i for i, r in enumerate(results) if r["at_risk"] == 1]
+    people = []
+    for i in sorted(at_risk, key=lambda i: -results[i]["score"])[:limit]:
+        _, reasons = explain({c: checked[i][0].get(c) for c in COLUMNS})
+        people.append({"row": results[i]["row"], "score": results[i]["score"],
+                       "ignored": results[i]["ignored"],
+                       "reasons": [r["answer"] for r in reasons if r["points"] > 0][:3]})
+    return people
+
+
 @app.get("/template.csv")
 def template():
     example = dict.fromkeys(COLUMNS, 0)
@@ -226,4 +264,6 @@ def predict_csv(file: UploadFile):
     return {"total": len(rows), "scored": len(good),
             "at_risk": sum(r["at_risk"] == 1 for r in results),
             "flagged": sum(bool(r["ignored"]) for r in results),
-            "problems": problems, "results": results}
+            "problems": problems, "results": results,
+            "testFirst": test_first(checked, results),
+            "common": common_factors([checked[i][0] for i in good])}

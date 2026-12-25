@@ -11,6 +11,8 @@ from sklearn.metrics import (accuracy_score, confusion_matrix, f1_score, precisi
                              recall_score, roc_auc_score, roc_curve)
 from sklearn.model_selection import train_test_split
 
+from main import COMMON
+
 APP = Path(__file__).parent
 DATA = APP.parent / "BRFSS_2015"
 model = joblib.load(DATA / "diabetes_model.joblib")
@@ -72,6 +74,7 @@ info = {
     "byHealth": rate(df["GenHealth"], ["Excellent", "Very good", "Good", "Fair", "Poor"]),
     "byBMI": rate(pd.cut(df["BMI"], [0, 18.5, 25, 30, 35, 40, 100], right=False),
                   ["Under 18.5", "18.5-25", "25-30", "30-35", "35-40", "40 and over"]),
+    "common": {label: round(float(has(df[column].dropna()).mean()), 4) for label, column, has in COMMON},
     "columns": [{"name": c, "meaning": meaning[c], "missing": round(float(df[c].isna().mean()), 4)} for c in features],
 }
 info["scores"] = {k: round(float(v), 3) for k, v in info["scores"].items()}

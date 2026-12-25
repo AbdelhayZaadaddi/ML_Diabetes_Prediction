@@ -148,6 +148,19 @@ function drawCharts() {
     data.length ? bars(id, data, percent) : $(id).replaceChildren(el('p', 'No values in this file.', 'note'));
 }
 
+// who to test first, and what is common in this file
+function showActions(r) {
+  if (r.testFirst.length)
+    table('testFirst', ['Row', 'Score / 100', 'Main reasons'], r.testFirst.map(p =>
+      [p.row, Math.round(p.score * 100),
+       (p.reasons.join(' · ') || 'No single answer stands out') + (p.ignored ? ' (has ignored values)' : '')]));
+  else $('testFirst').replaceChildren(el('caption', 'Nobody in this file is at risk.'));
+  if (!r.common.length) return $('common').replaceChildren(el('p', 'No values in this file.', 'note'));
+  bars('common', r.common.map(f => ({
+    label: f.label + (f.survey === null ? '' : ` (survey ${percent(f.survey)})`), value: f.value, n: f.n,
+  })), percent, d => ` of ${number(d.n)} rows`);
+}
+
 // one short message per column instead of one long message per row
 function showProblems(r) {
   const box = $('problems');
@@ -170,6 +183,25 @@ function showProblems(r) {
   }
 }
 
+// The model answers almost at once. This wait is only for the presentation:
+// set it to 0 to show the results immediately.
+const DEMO_DELAY_MS = 3000;
+
+function showProgress(ms) {
+  const bar = $('progress'), fill = bar.firstElementChild, start = performance.now();
+  bar.hidden = ms === 0;
+  return new Promise(done => {
+    const step = () => {
+      const part = ms ? Math.min(1, (performance.now() - start) / ms) : 1;
+      fill.style.width = part * 100 + '%';
+      bar.setAttribute('aria-valuenow', Math.round(part * 100));
+      $('summary').textContent = `Scoring the file… ${Math.round(part * 100)}%`;
+      if (part < 1) setTimeout(step, 50); else done();
+    };
+    step();
+  });
+}
+
 function showResults(visible) {
   for (const id of ['tools', 'pager']) $(id).hidden = !visible;
   $('preview').parentElement.hidden = !visible;
@@ -190,19 +222,19 @@ $('csvForm').addEventListener('submit', async e => {
   body.append('file', $('file').files[0]);
   const button = $('csvForm').querySelector('button');
   showResults(false); $('csvResult').hidden = false;
-  $('summary').textContent = 'Predicting…';
   loading(button, true);
   try {
-    const res = await fetch('predict_csv', {method: 'POST', body});
+    const [res] = await Promise.all([fetch('predict_csv', {method: 'POST', body}), showProgress(DEMO_DELAY_MS)]);
     const r = await res.json();
     if (!res.ok) { $('summary').textContent = r.detail; return; }
     results = r.results;
     page = 0;
     $('summary').textContent = `${r.scored} of ${r.total} rows scored, ${r.at_risk} at risk.`;
-    showProblems(r); showResults(true); drawCharts(); draw();
+    showProblems(r); showResults(true); drawCharts(); showActions(r); draw();
   } catch {
     $('summary').textContent = 'The server did not answer. Is it still running?';
   } finally {
+    $('progress').hidden = true;
     loading(button, false);
   }
 });

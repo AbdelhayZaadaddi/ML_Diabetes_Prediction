@@ -51,6 +51,7 @@
   </section>
   <section class="card" id="csvResult" hidden aria-live="polite">
     <p id="summary"></p>
+    <div id="progress" class="bar progress" role="progressbar" aria-label="Scoring the file" aria-valuemin="0" aria-valuemax="100" hidden><div></div></div>
     <div id="problems" class="warning" hidden></div>
     <div id="charts" hidden>
       <div id="fileTiles" class="tiles"></div>
@@ -62,6 +63,12 @@
         <div><h3>At risk by BMI (this file)</h3><div id="fileBMI"></div></div>
       </div>
       <p class="note">n = number of rows in the group. Small groups can change a lot by chance.</p>
+      <h3>Who to test first</h3>
+      <p class="note">The highest scores among the people at risk (up to 10), with the answers that raise each score most.</p>
+      <div class="table-wrap"><table id="testFirst"></table></div>
+      <h3>Most common risk factors in this file</h3>
+      <div id="common"></div>
+      <p class="note">Share of the rows that answered. "Survey" is the same share in the training data (BRFSS 2015), for comparison.</p>
       <h3>Results row by row</h3>
     </div>
     <div id="tools" class="tools">

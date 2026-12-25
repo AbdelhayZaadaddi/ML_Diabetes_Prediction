@@ -36,6 +36,7 @@ button.loading::before{content:"";display:inline-block;width:14px;height:14px;ma
 #score{font-size:44px;font-weight:700}
 .bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden;margin:8px 0 12px}
 .bar div{height:100%}
+.progress div{background:var(--accent)}
 .drop{display:block;position:relative;border:2px dashed var(--line);border-radius:12px;padding:28px 16px;text-align:center;margin-bottom:12px;color:var(--muted);cursor:pointer}
 .drop.over,.drop:hover,.drop:focus-within{border-color:var(--accent);background:var(--soft)}
 .drop input{position:absolute;inset:0;opacity:0;width:100%;cursor:pointer}
