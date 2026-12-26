@@ -1,6 +1,15 @@
 # Diabetes risk demo app
 
-A FastAPI app that uses the final model (`BRFSS_2015/diabetes_model.joblib`).
+A FastAPI app with two models. Choose one at the top of the page; it is used for one person, for CSV files and in the "Model & data" tab.
+
+| Model | File | Test recall | Test ROC-AUC |
+|---|---|---:|---:|
+| BRFSS 2015 (default) | `BRFSS_2015/diabetes_model.joblib` | 0.802 | 0.835 |
+| BRFSS 2011–2015 (merged) | `HOFSA/diabetes_model_2011_2015.joblib` | 0.802 | 0.831 |
+
+Each model is tested on its own test set, so the two lines do not compare the same people.
+
+The models are listed in `models.py`. In the API, add `?model=2015` or `?model=2011-2015` to `/predict` and `/predict_csv`; `/models` gives the list. A new model must use the same 28 columns as the form.
 
 ## Run it
 
@@ -17,7 +26,7 @@ Then open http://127.0.0.1:8000 (API documentation: http://127.0.0.1:8000/docs).
 
 ## Model and data tab
 
-Shows the test scores, confusion matrix, ROC curve, feature importance and a summary of the data. The numbers are in `static/model_info.json`; after changing the model or the data, rebuild it with `python build_model_info.py`.
+Shows the test scores, confusion matrix, ROC curve, feature importance and a summary of the data. The numbers are in `static/model_info/`, one file per model. After changing a model or its data, rebuild them with `python build_model_info.py` (needs the clean CSV files).
 
 ## Why this score?
 

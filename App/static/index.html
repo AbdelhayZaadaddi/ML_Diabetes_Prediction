@@ -10,7 +10,12 @@
 <header>
   <div class="wrap">
     <h1>Diabetes Risk Check</h1>
-    <p>A screening model trained on the CDC BRFSS 2015 health survey. Student project, not a medical diagnosis.</p>
+    <p>Screening models trained on the CDC BRFSS health survey. Student project, not a medical diagnosis.</p>
+    <div class="model-pick">
+      <label for="model">Model</label>
+      <select id="model"></select>
+      <span id="modelTest" class="note" aria-live="polite"></span>
+    </div>
     <nav role="tablist">
       <button role="tab" id="tab-person" data-tab="person">One person</button>
       <button role="tab" id="tab-file" data-tab="file">CSV file</button>
@@ -33,6 +38,7 @@
       <div id="reasons"></div>
       <p class="note">Each line shows how many points the score changes compared with the reference answer, changing one answer at a time, so the points do not add up to the score. This explains what the model does. It does <b>not</b> show what causes diabetes, or that changing an answer would change your real risk. Sex, race, marital status, education, income and insurance are also used by the model but not listed.</p>
     </div>
+    <p class="note" id="usedModel"></p>
     <p class="note">The score ranks risk from 0 to 100. It is <b>not</b> the probability of having diabetes.</p>
   </div>
 </div>
@@ -57,7 +63,7 @@
       <div id="fileTiles" class="tiles"></div>
       <h3>How the scores are spread</h3>
       <div id="histogram" class="histogram"></div>
-      <div class="axis"><span>0</span><span>Lower risk ← 50 → At risk</span><span>100</span></div>
+      <div class="axis"><span>0</span><span id="cut">Lower risk ← 50 → At risk</span><span>100</span></div>
       <div class="two">
         <div><h3>At risk by age (this file)</h3><div id="fileAge"></div></div>
         <div><h3>At risk by BMI (this file)</h3><div id="fileBMI"></div></div>
@@ -68,7 +74,7 @@
       <div class="table-wrap"><table id="testFirst"></table></div>
       <h3>Most common risk factors in this file</h3>
       <div id="common"></div>
-      <p class="note">Share of the rows that answered. "Survey" is the same share in the training data (BRFSS 2015), for comparison.</p>
+      <p class="note">Share of the rows that answered. "Survey" is the same share in the training data (<span id="surveyName"></span>), for comparison.</p>
       <h3>Results row by row</h3>
     </div>
     <div id="tools" class="tools">
@@ -98,18 +104,21 @@
   <p id="modelStatus" class="note">Loading…</p>
   <div id="modelBody" hidden>
     <section class="card">
-      <h2>The final model</h2>
+      <h2 id="modelName"></h2>
+      <p id="modelAbout"></p>
       <p>HistGradientBoosting with balanced class weights. It answers one question: is this person <b>at risk</b> (pre-diabetes or diabetes)?</p>
-      <p class="note">Settings: learning_rate 0.03, max_leaf_nodes 63, min_samples_leaf 100, l2_regularization 1.0</p>
+      <p class="note" id="modelSettings"></p>
+      <h3>Results on its own test set</h3>
       <div id="tiles" class="tiles"></div>
       <p class="note" id="scoreNote"></p>
+      <p class="note">Each model is tested on different people, so a small difference between two models does not show which one is better.</p>
     </section>
     <div class="two">
       <section class="card"><h2>Confusion matrix</h2><p class="note">Test set, number of people</p><table id="confusion" class="matrix"></table></section>
       <section class="card"><h2>ROC curve</h2><p class="note">Test set. Dashed line = random guessing</p><div id="roc"></div></section>
     </div>
     <section class="card"><h2>What the model uses most</h2><p class="note">Drop in ROC-AUC when the column is shuffled. This is not a cause of diabetes.</p><div id="importance"></div></section>
-    <section class="card"><h2>Models we compared</h2><p class="note">Macro F1, 3 classes, 5-fold cross-validation (higher is better)</p><div id="compared"></div></section>
+    <section class="card"><h2>Models we compared</h2><p class="note" id="comparedNote"></p><div id="compared"></div></section>
     <h2 class="heading">The data</h2>
     <section class="card"><div id="dataTiles" class="tiles"></div><h3>Answers in the target column</h3><div id="classes"></div></section>
     <div class="two">

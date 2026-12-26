@@ -1,0 +1,25 @@
+{
+  "params": {
+    "max_iter": 500,
+    "min_samples_leaf": 20,
+    "max_leaf_nodes": 31,
+    "max_features": 0.3,
+    "learning_rate": 0.03,
+    "l2_regularization": 10,
+    "class_weight": "balanced",
+    "categorical_features": [
+      "Race",
+      "Marital"
+    ],
+    "random_state": 42
+  },
+  "threshold": 0.494,
+  "cv_scores": {
+    "ROC-AUC": 0.8316851080428923,
+    "PR-AUC": 0.4550909970977949,
+    "Recall": 0.8001932578533792,
+    "Precision": 0.3157794009301469,
+    "F1": 0.4528507855536949,
+    "Accuracy": 0.7208700915885883
+  }
+}

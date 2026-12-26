@@ -7,6 +7,9 @@ body{margin:0;font:15px/1.55 system-ui,-apple-system,"Segoe UI",sans-serif;backg
 header{background:var(--card);border-bottom:1px solid var(--line);margin-bottom:24px}
 header h1{margin:0;padding-top:24px;font-size:26px;letter-spacing:-.02em}
 header p{margin:2px 0 16px;color:var(--muted)}
+.model-pick{display:flex;align-items:center;flex-wrap:wrap;gap:4px 10px;margin-bottom:10px}
+.model-pick label{font-weight:600;font-size:14px}
+.model-pick select{width:auto;max-width:100%}
 nav{display:flex;gap:4px;overflow-x:auto}
 nav button{background:none;border:0;border-bottom:3px solid transparent;padding:10px 16px;font:600 14px system-ui;color:var(--muted);cursor:pointer;white-space:nowrap}
 nav button[aria-selected=true]{color:var(--text);border-bottom-color:var(--accent)}

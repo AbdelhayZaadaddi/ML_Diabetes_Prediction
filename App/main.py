@@ -1,28 +1,26 @@
 """Diabetes risk demo: FastAPI backend + one HTML page."""
 import csv
 import io
-import json
 from collections import Counter
 from pathlib import Path
 from typing import Literal, Optional
 
-import joblib
 import pandas as pd
-from fastapi import FastAPI, HTTPException, UploadFile
+from fastapi import Depends, FastAPI, HTTPException, UploadFile
 from fastapi.responses import FileResponse, Response
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from models import DEFAULT, MODELS, RiskModel
+
 APP_DIR = Path(__file__).parent
-# the file contains the preprocessing AND the model (saved in step 9)
-model = joblib.load(APP_DIR.parent / "BRFSS_2015" / "diabetes_model.joblib")
 
 YesNo = Literal[0, 1]
 
 
 class Person(BaseModel):
     """One respondent. Names and codes are the same as in the training data.
-    None means "don't know": the model's pipeline fills it in."""
+    None means "don't know": each model handles it in its own way."""
     model_config = ConfigDict(extra="forbid")
 
     # body and general health
@@ -68,6 +66,21 @@ def home():
     return FileResponse(APP_DIR / "static" / "index.html")
 
 
+# ---------- choice of the model ----------
+@app.get("/models")
+def list_models():
+    return {"default": DEFAULT, "models": [
+        {"key": m.key, "name": m.name, "survey": m.survey, "about": m.about, "threshold": m.threshold,
+         "scores": m.info.get("scores"), "test": m.info.get("test")} for m in MODELS.values()]}
+
+
+def chosen(model: str = DEFAULT) -> RiskModel:
+    """Reads ?model=... in the address."""
+    if model not in MODELS:
+        raise HTTPException(404, "Unknown model. Choose one of: " + ", ".join(MODELS))
+    return MODELS[model]
+
+
 # ---------- why this score? ----------
 AGES = ["18–24", "25–29", "30–34", "35–39", "40–44", "45–49", "50–54", "55–59",
         "60–64", "65–69", "70–74", "75–79", "80 or older"]
@@ -105,14 +118,13 @@ FACTORS = {
 }
 
 
-def explain(answers):
+def explain(risk_model, answers):
     """Change one answer at a time to its reference and see how the score moves.
     Returns (score, reasons). "points" > 0 means the answer raises the score."""
     changed = [name for name, (ref, _) in FACTORS.items()
                if answers[name] is not None and answers[name] != ref]
     rows = [answers] + [{**answers, name: FACTORS[name][0]} for name in changed]
-    table = pd.DataFrame(rows).astype(float)
-    scores = model.predict_proba(table[list(model.feature_names_in_)])[:, 1]
+    scores = risk_model.scores(pd.DataFrame(rows))
 
     reasons = []
     for name, other in zip(changed, scores[1:]):
@@ -125,10 +137,10 @@ def explain(answers):
 
 
 @app.post("/predict")
-def predict(person: Person):
-    score, reasons = explain(person.model_dump())
-    # same cut-off as model.predict for two classes
-    return {"score": round(score, 3), "at_risk": score > 0.5, "reasons": reasons}
+def predict(person: Person, risk_model: RiskModel = Depends(chosen)):
+    score, reasons = explain(risk_model, person.model_dump())
+    return {"model": risk_model.key, "score": round(score, 3),
+            "at_risk": score >= risk_model.threshold, "reasons": reasons}
 
 
 # ---------- CSV files ----------
@@ -182,26 +194,25 @@ COMMON = [
     ("Heart disease", "HeartDisease", lambda v: v == 1),
     ("No exercise in the past month", "PhysActivity", lambda v: v == 0),
 ]
-SURVEY = json.loads((APP_DIR / "static" / "model_info.json").read_text()).get("common", {})
 
 
-def common_factors(rows):
+def common_factors(rows, survey):
     """Share of the rows that have each risk factor, among the rows that answered."""
     found = []
     for label, column, has in COMMON:
         answers = [values[column] for values in rows if column in values]
         if answers:
             found.append({"label": label, "value": sum(map(has, answers)) / len(answers),
-                          "n": len(answers), "survey": SURVEY.get(label)})
+                          "n": len(answers), "survey": survey.get(label)})
     return sorted(found, key=lambda f: -f["value"])
 
 
-def test_first(checked, results, limit=10):
+def test_first(risk_model, checked, results, limit=10):
     """The people at risk with the highest scores, with what raises their score most."""
     at_risk = [i for i, r in enumerate(results) if r["at_risk"] == 1]
     people = []
     for i in sorted(at_risk, key=lambda i: -results[i]["score"])[:limit]:
-        _, reasons = explain({c: checked[i][0].get(c) for c in COLUMNS})
+        _, reasons = explain(risk_model, {c: checked[i][0].get(c) for c in COLUMNS})
         people.append({"row": results[i]["row"], "score": results[i]["score"],
                        "ignored": results[i]["ignored"],
                        "reasons": [r["answer"] for r in reasons if r["points"] > 0][:3]})
@@ -219,7 +230,7 @@ def template():
 
 
 @app.post("/predict_csv")
-def predict_csv(file: UploadFile):
+def predict_csv(file: UploadFile, risk_model: RiskModel = Depends(chosen)):
     data = file.file.read(MAX_BYTES + 1)
     if len(data) > MAX_BYTES:
         raise HTTPException(413, "The file is bigger than 5 MB.")
@@ -248,9 +259,8 @@ def predict_csv(file: UploadFile):
     good = [i for i, (values, _) in enumerate(checked) if values]   # skip rows with nothing usable
     if good:
         table = pd.DataFrame([checked[i][0] for i in good])
-        table = table.reindex(columns=list(model.feature_names_in_)).astype(float)
-        for i, score, risk in zip(good, model.predict_proba(table)[:, 1], model.predict(table)):
-            results[i].update(score=round(float(score), 3), at_risk=int(risk))
+        for i, score in zip(good, risk_model.scores(table.reindex(columns=COLUMNS))):
+            results[i].update(score=round(float(score), 3), at_risk=int(score >= risk_model.threshold))
 
     # how many rows have a wrong value in each column
     # and which wrong values they are: {column: {value: times}}
@@ -261,9 +271,9 @@ def predict_csv(file: UploadFile):
             problems.append({"column": c, "rows": sum(found.values()), "allowed": allowed_values(c),
                              "values": found.most_common(10),            # the 10 most frequent
                              "others": sum(n for _, n in found.most_common()[10:])})
-    return {"total": len(rows), "scored": len(good),
+    return {"model": risk_model.key, "total": len(rows), "scored": len(good),
             "at_risk": sum(r["at_risk"] == 1 for r in results),
             "flagged": sum(bool(r["ignored"]) for r in results),
             "problems": problems, "results": results,
-            "testFirst": test_first(checked, results),
-            "common": common_factors([checked[i][0] for i in good])}
+            "testFirst": test_first(risk_model, checked, results),
+            "common": common_factors([checked[i][0] for i in good], risk_model.info.get("common", {}))}

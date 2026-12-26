@@ -2,11 +2,48 @@ const form = document.getElementById('form'), box = document.getElementById('res
 const $ = id => document.getElementById(id);
 form.addEventListener('input', () => box.hidden = true);   // hide an outdated result
 
+// ---- choice of the model ----
+let models = [];
+const picker = $('model');
+const current = () => models.find(m => m.key === picker.value);
+const withModel = path => path + '?model=' + encodeURIComponent(picker.value);
+
+function modelChanged() {
+  const m = current(), cut = Math.round(m.threshold * 100);
+  // the old results came from the other model
+  box.hidden = $('csvResult').hidden = true;
+  $('modelTest').textContent = m.scores
+    ? `Own test: finds ${percent(m.scores.Recall)} of the people at risk, ROC-AUC ${m.scores['ROC-AUC'].toFixed(3)} (${number(m.test)} people)` : '';
+  $('cut').textContent = `Lower risk ← ${cut} → At risk`;
+  $('surveyName').textContent = m.survey;
+  if (!$('panel-model').hidden) loadModel();
+}
+picker.addEventListener('change', () => {
+  try { localStorage.setItem('model', picker.value); } catch {}   // remembered for the next visit
+  modelChanged();
+});
+
+async function loadModels() {
+  try {
+    const res = await fetch('models');
+    if (!res.ok) throw new Error(res.status);
+    const list = await res.json();
+    models = list.models;
+    picker.replaceChildren(...models.map(m => new Option(m.name, m.key)));
+    let saved = null;
+    try { saved = localStorage.getItem('model'); } catch {}
+    picker.value = models.some(m => m.key === saved) ? saved : list.default;
+    modelChanged();
+  } catch {
+    $('modelTest').textContent = 'Could not load the list of models. Is the server running?';
+  }
+}
+
 // spinner on the button while waiting for the server
 function loading(button, on) {
   if (on) button.dataset.text = button.textContent;
   button.textContent = on ? 'Please wait…' : button.dataset.text;
-  button.disabled = on;
+  button.disabled = picker.disabled = on;   // no model change while waiting
   button.classList.toggle('loading', on);
 }
 
@@ -35,6 +72,7 @@ function show(title, score, advice, color, reasons) {
   $('score').textContent = score === null ? '' : score + ' / 100';
   $('score').style.color = $('title').style.color = color;
   $('fill').parentElement.hidden = score === null;
+  $('usedModel').hidden = score === null;
   $('fill').style.width = score + '%'; $('fill').style.background = color;
   box.hidden = false; box.scrollIntoView({behavior: 'smooth'});
 }
@@ -52,9 +90,10 @@ form.addEventListener('submit', async e => {
   const button = form.querySelector('button[type=submit]');
   loading(button, true);
   try {
-    const res = await fetch('predict', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)});
+    const res = await fetch(withModel('predict'), {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data)});
     if (!res.ok) throw new Error(res.status);
     const r = await res.json();
+    $('usedModel').textContent = 'Model used: ' + current().name;
     show(r.at_risk ? 'At risk' : 'Lower risk', Math.round(r.score * 100),
          r.at_risk ? 'Consider asking a doctor for a blood sugar test.' : 'No strong warning signs, but this does not rule out diabetes.',
          r.at_risk ? 'var(--warn)' : 'var(--good)', r.reasons);
@@ -105,6 +144,7 @@ function draw() {
                ...sorted.map(x => [x.row, x.score ?? '', x.at_risk ?? '', `"${x.ignored.replaceAll('"', '""')}"`].join(','))];
   const link = $('download');
   URL.revokeObjectURL(link.href);
+  link.download = `predictions_${picker.value}.csv`;
   link.href = URL.createObjectURL(new Blob([out.join('\n')], {type: 'text/csv'}));
 }
 
@@ -224,12 +264,12 @@ $('csvForm').addEventListener('submit', async e => {
   showResults(false); $('csvResult').hidden = false;
   loading(button, true);
   try {
-    const [res] = await Promise.all([fetch('predict_csv', {method: 'POST', body}), showProgress(DEMO_DELAY_MS)]);
+    const [res] = await Promise.all([fetch(withModel('predict_csv'), {method: 'POST', body}), showProgress(DEMO_DELAY_MS)]);
     const r = await res.json();
     if (!res.ok) { $('summary').textContent = r.detail; return; }
     results = r.results;
     page = 0;
-    $('summary').textContent = `${r.scored} of ${r.total} rows scored, ${r.at_risk} at risk.`;
+    $('summary').textContent = `${r.scored} of ${r.total} rows scored, ${r.at_risk} at risk. Model: ${current().name}.`;
     showProblems(r); showResults(true); drawCharts(); showActions(r); draw();
   } catch {
     $('summary').textContent = 'The server did not answer. Is it still running?';
@@ -338,14 +378,20 @@ function drawRoc(points) {
   });
 }
 
-let modelLoaded = false;
+let modelLoaded = null;   // key of the model shown in the tab
 async function loadModel() {
-  if (modelLoaded) return;
-  modelLoaded = true;
+  const key = picker.value;
+  if (!key || modelLoaded === key) return;
+  modelLoaded = key;
   try {
-    const res = await fetch('static/model_info.json');
+    const res = await fetch(`static/model_info/${encodeURIComponent(key)}.json`);
     if (!res.ok) throw new Error(res.status);
     const d = await res.json();
+    if (modelLoaded !== key) return;   // another model was chosen while waiting
+    $('modelName').textContent = d.name;
+    $('modelAbout').textContent = d.about;
+    $('modelSettings').textContent = `Settings: ${d.settings}. At risk from a score of ${+(d.threshold * 100).toFixed(1)}.`;
+    $('comparedNote').textContent = d.comparedNote;
     tiles('tiles', Object.entries(d.scores).map(([k, v]) => [k, k === 'ROC-AUC' ? v.toFixed(3) : percent(v)]));
     const [[tn, fp], [fn, tp]] = d.confusion;
     $('scoreNote').textContent = `On ${number(d.test)} people the model never saw: it finds ${number(tp)} of ${number(tp + fn)} people at risk, ` +
@@ -362,9 +408,12 @@ async function loadModel() {
     table('columns', ['Column', 'Meaning', 'Missing'], d.columns.map(c => [c.name, c.meaning, percent(c.missing)]));
     $('modelBody').hidden = false; $('modelStatus').hidden = true;
   } catch {
-    modelLoaded = false;
+    if (modelLoaded !== key) return;
+    modelLoaded = null;
+    $('modelBody').hidden = true; $('modelStatus').hidden = false;
     $('modelStatus').textContent = 'Could not load the model information.';
   }
 }
 
 openTab(location.hash.slice(1));
+loadModels();

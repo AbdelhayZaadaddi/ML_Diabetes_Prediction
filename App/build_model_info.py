@@ -1,9 +1,10 @@
-"""Computes the numbers shown in the "Model & data" tab -> static/model_info.json.
-Run it again only if the model or the data changes:  python build_model_info.py"""
+"""Computes the test results shown in the "Model & data" tab -> static/model_info/<model>.json.
+Run it again only if a model or its data changes:
+    python build_model_info.py              all the models
+    python build_model_info.py 2011-2015    only this one"""
 import json
-from pathlib import Path
+import sys
 
-import joblib
 import numpy as np
 import pandas as pd
 from sklearn.inspection import permutation_importance
@@ -12,28 +13,27 @@ from sklearn.metrics import (accuracy_score, confusion_matrix, f1_score, precisi
 from sklearn.model_selection import train_test_split
 
 from main import COMMON
-
-APP = Path(__file__).parent
-DATA = APP.parent / "BRFSS_2015"
-model = joblib.load(DATA / "diabetes_model.joblib")
-df = pd.read_csv(DATA / "diabetes_clean_2015.csv")
-features = list(model.feature_names_in_)
-
-# same split as in the notebooks
-X_train, X_test, y_train, y_test = train_test_split(
-    df[features], df["target"], test_size=0.2, stratify=df["target"], random_state=42)
-y_bin = (y_test > 0).astype(int)
-pred = model.predict(X_test)
-risk = model.predict_proba(X_test)[:, 1]
-
-fpr, tpr, _ = roc_curve(y_bin, risk)
-grid = np.linspace(0, 1, 51)
-
-imp = permutation_importance(model, X_test, y_bin, scoring="roc_auc", n_repeats=5, random_state=42)
-importance = sorted(zip(features, imp.importances_mean), key=lambda x: -x[1])
+from models import INFO_DIR, MODELS, ROOT
 
 
-def rate(groups, labels):
+def data_2015():
+    """All the clean data, and the test part (same split as in the notebooks)."""
+    df = pd.read_csv(ROOT / "BRFSS_2015" / "diabetes_clean_2015.csv")
+    _, test = train_test_split(df, test_size=0.2, stratify=df["target"], random_state=42)
+    return df, test
+
+
+def data_merged():
+    """All the clean data, and the test file made by the EDA notebook."""
+    folder = ROOT / "HOFSA"
+    return pd.read_csv(folder / "diabetes_clean_2011_2015.csv"), pd.read_csv(folder / "test_2011_2015.csv")
+
+
+DATA = {"2015": data_2015, "2011-2015": data_merged}
+IMPORTANCE_ROWS = 100_000       # enough people for a stable ranking, and much faster
+
+
+def rate(df, groups, labels):
     """Share of people at risk in each group."""
     g = (df["target"] > 0).groupby(groups, observed=True).agg(["mean", "size"])
     return [{"label": labels[i], "value": round(float(m), 4), "n": int(n)}
@@ -55,28 +55,49 @@ meaning = {
 }
 ages = ["18-24", "25-29", "30-34", "35-39", "40-44", "45-49", "50-54", "55-59",
         "60-64", "65-69", "70-74", "75-79", "80+"]
-counts = df["target"].value_counts()
 
-info = {
-    "rows": len(df), "features": len(features), "train": len(X_train), "test": len(X_test),
-    "scores": {"Recall": recall_score(y_bin, pred), "Precision": precision_score(y_bin, pred),
-               "F1": f1_score(y_bin, pred), "ROC-AUC": roc_auc_score(y_bin, risk),
-               "Accuracy": accuracy_score(y_bin, pred)},
-    "confusion": confusion_matrix(y_bin, pred).tolist(),
-    "roc": [[round(float(x), 3), round(float(y), 3)] for x, y in zip(grid, np.interp(grid, fpr, tpr))],
-    "importance": [{"label": meaning[k], "value": round(float(v), 4)} for k, v in importance[:10]],
-    # cross-validation results copied from the step 2 notebook (3 classes)
-    "compared": [{"label": n, "value": v} for n, v in [
-        ("Random Forest", .428), ("Logistic Regression", .427), ("HistGradientBoosting", .422),
-        ("Decision Tree", .407), ("Baseline (always No)", .307)]],
-    "classes": [{"label": n, "value": int(counts[i])} for i, n in enumerate(["No diabetes", "Pre-diabetes", "Diabetes"])],
-    "byAge": rate(df["AgeGroup"], ages),
-    "byHealth": rate(df["GenHealth"], ["Excellent", "Very good", "Good", "Fair", "Poor"]),
-    "byBMI": rate(pd.cut(df["BMI"], [0, 18.5, 25, 30, 35, 40, 100], right=False),
-                  ["Under 18.5", "18.5-25", "25-30", "30-35", "35-40", "40 and over"]),
-    "common": {label: round(float(has(df[column].dropna()).mean()), 4) for label, column, has in COMMON},
-    "columns": [{"name": c, "meaning": meaning[c], "missing": round(float(df[c].isna().mean()), 4)} for c in features],
-}
-info["scores"] = {k: round(float(v), 3) for k, v in info["scores"].items()}
-(APP / "static" / "model_info.json").write_text(json.dumps(info))
-print(info["scores"], info["confusion"])
+
+def build(risk_model):
+    df, test = DATA[risk_model.key]()
+    features = risk_model.features
+    X_test, y = test[features], (test["target"] > 0).astype(int)
+    risk = risk_model.scores(X_test)
+    pred = (risk >= risk_model.threshold).astype(int)
+
+    fpr, tpr, _ = roc_curve(y, risk)
+    grid = np.linspace(0, 1, 51)
+    part = X_test if len(X_test) <= IMPORTANCE_ROWS else X_test.sample(IMPORTANCE_ROWS, random_state=42)
+    imp = permutation_importance(risk_model.model, part, y[part.index], scoring="roc_auc", n_repeats=5, random_state=42)
+    importance = sorted(zip(features, imp.importances_mean), key=lambda x: -x[1])
+    counts = df["target"].value_counts()
+    scores = {"Recall": recall_score(y, pred), "Precision": precision_score(y, pred), "F1": f1_score(y, pred),
+              "ROC-AUC": roc_auc_score(y, risk), "Accuracy": accuracy_score(y, pred)}
+
+    info = {
+        "name": risk_model.name, "about": risk_model.about, "settings": risk_model.settings,
+        "threshold": risk_model.threshold,
+        "rows": len(df), "features": len(features), "train": len(df) - len(test), "test": len(test),
+        "scores": {k: round(float(v), 3) for k, v in scores.items()},
+        "confusion": confusion_matrix(y, pred).tolist(),
+        "roc": [[round(float(x), 3), round(float(v), 3)] for x, v in zip(grid, np.interp(grid, fpr, tpr))],
+        "importance": [{"label": meaning[k], "value": round(float(v), 4)} for k, v in importance[:10]],
+        "compared": [{"label": n, "value": v} for n, v in risk_model.compared],
+        "comparedNote": risk_model.compared_note,
+        "classes": [{"label": n, "value": int(counts[i])}
+                    for i, n in enumerate(["No diabetes", "Pre-diabetes", "Diabetes"])],
+        "byAge": rate(df, df["AgeGroup"], ages),
+        "byHealth": rate(df, df["GenHealth"], ["Excellent", "Very good", "Good", "Fair", "Poor"]),
+        "byBMI": rate(df, pd.cut(df["BMI"], [0, 18.5, 25, 30, 35, 40, 100], right=False),
+                      ["Under 18.5", "18.5-25", "25-30", "30-35", "35-40", "40 and over"]),
+        "common": {label: round(float(has(df[column].dropna()).mean()), 4) for label, column, has in COMMON},
+        "columns": [{"name": c, "meaning": meaning[c], "missing": round(float(df[c].isna().mean()), 4)}
+                    for c in features],
+    }
+    INFO_DIR.mkdir(exist_ok=True)
+    (INFO_DIR / f"{risk_model.key}.json").write_text(json.dumps(info))
+    print(risk_model.key, info["scores"], info["confusion"])
+
+
+if __name__ == "__main__":
+    for key in sys.argv[1:] or MODELS:
+        build(MODELS[key])
